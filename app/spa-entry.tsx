@@ -2,6 +2,9 @@
  * SPA Entry Point for Anywhere Git MCP
  *
  * Simple SPA entry point for managing local and remote git repositories.
+ * Pure static/WASM application - no Node.js server required.
+ *
+ * The MCP server runs as a Service Worker for browser-based MCP protocol.
  */
 
 import React, { useState, useEffect, useRef } from "react";
@@ -23,6 +26,22 @@ function App() {
   const [activeTab, setActiveTab] = useState<"remote" | "local">("remote");
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<string>("");
+  const [swRegistered, setSwRegistered] = useState(false);
+
+  // Register Service Worker for MCP server
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((registration) => {
+          console.log("Service Worker registered:", registration.scope);
+          setSwRegistered(true);
+        })
+        .catch((error) => {
+          console.error("Service Worker registration failed:", error);
+        });
+    }
+  }, []);
 
   // Load repos from localStorage on mount
   useEffect(() => {
@@ -450,34 +469,40 @@ function App() {
               fontSize: "0.875rem",
             }}
           >
-            The MCP server is built into this webapp. Start it and connect your
-            AI tool:
+            This web app is also an MCP server running as a Service Worker.
+            Connect your AI tool (VS Code, Cursor, Kiro, etc.) to use it:
           </p>
 
           <div
             style={{
-              backgroundColor: "#111827",
+              marginTop: "1rem",
+              padding: "0.75rem",
+              backgroundColor: swRegistered ? "#065f46" : "#991b1b",
               borderRadius: "0.5rem",
-              padding: "1rem",
-              fontFamily: "monospace",
-              fontSize: "0.8rem",
-              marginBottom: "1rem",
             }}
           >
-            <div style={{ color: "#10b981", marginBottom: "0.5rem" }}>
-              # Start the server (web UI + MCP)
+            <div
+              style={{
+                color: swRegistered ? "#a7f3d0" : "#fecaca",
+                fontSize: "0.875rem",
+              }}
+            >
+              <strong>MCP Server:</strong>{" "}
+              {swRegistered
+                ? "Running (Service Worker active)"
+                : "Registering..."}
             </div>
-            <div style={{ color: "#f3f4f6" }}>npx anywhere-git-mcp</div>
           </div>
 
           <p
             style={{
               color: "#9ca3af",
+              marginTop: "1rem",
               marginBottom: "0.5rem",
               fontSize: "0.875rem",
             }}
           >
-            Then add to your MCP configuration:
+            Add to your MCP configuration:
           </p>
 
           <div
@@ -494,8 +519,7 @@ function App() {
               {`{
   "mcpServers": {
     "anywhere-git": {
-      "url": "http://localhost:5173/mcp",
-      "type": "sse"
+      "url": "${window.location.origin}/mcp"
     }
   }
 }`}
@@ -511,8 +535,8 @@ function App() {
             }}
           >
             <div style={{ color: "#93c5fd", fontSize: "0.875rem" }}>
-              <strong>Server URL:</strong>{" "}
-              <code>http://localhost:5173/mcp</code>
+              <strong>MCP Endpoint:</strong>{" "}
+              <code>{window.location.origin}/mcp</code>
             </div>
           </div>
 
@@ -547,17 +571,7 @@ function App() {
             repository
           </p>
           <p style={{ marginTop: "0.5rem", fontSize: "0.75rem" }}>
-            Run{" "}
-            <code
-              style={{
-                backgroundColor: "#374151",
-                padding: "0.2rem 0.4rem",
-                borderRadius: "0.25rem",
-              }}
-            >
-              npx anywhere-git-mcp
-            </code>{" "}
-            to start the MCP server
+            Pure static/WASM application - no server required
           </p>
         </footer>
 
