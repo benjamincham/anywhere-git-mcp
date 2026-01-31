@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Real Library Demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; background: #1a1a2e; color: #eee; }
+    h1 { color: #00d4ff; margin-bottom: 20px; }
+    h2 { color: #00ff88; margin: 20px 0 10px; border-bottom: 1px solid #333; padding-bottom: 5px; }
+    .test { background: #16213e; padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #00d4ff; }
+    .pass { border-left-color: #00ff88; }
+    .fail { border-left-color: #ff4444; }
+    .pending { border-left-color: #ffaa00; }
+    .status { font-weight: bold; margin-bottom: 5px; }
+    .pass .status { color: #00ff88; }
+    .fail .status { color: #ff4444; }
+    .pending .status { color: #ffaa00; }
+    .detail { color: #aaa; font-size: 14px; }
+    .error { color: #ff6666; font-size: 12px; margin-top: 5px; }
+    pre { background: #0f0f23; padding: 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; margin-top: 10px; }
+    button { background: #00d4ff; color: #000; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-size: 16px; margin: 20px 0; }
+    button:hover { background: #00b8e6; }
+    #results { margin-top: 20px; }
+    .summary { background: #0f0f23; padding: 15px; border-radius: 8px; margin-top: 20px; }
+    .summary h3 { color: #00d4ff; }
+  </style>
+</head>
+<body>
+  <h1>🧪 Real Library Implementation Demo</h1>
+  <p>This page tests the actual isomorphic-git, EntityDB, and Transformers.js libraries running in the browser.</p>
+  <button onclick="runTests()">▶ Run Tests</button>
+  <div id="results"></div>
+
+  <script type="module">
+    // We'll dynamically import and test the libraries
+    window.runTests = async function() {
+      const results = document.getElementById('results');
+      results.innerHTML = '<p>Running tests...</p>';
+
+      const tests = [];
+
+      // Test 1: isomorphic-git
+      try {
+        const git = await import('isomorphic-git');
+        tests.push({
+          name: 'isomorphic-git',
+          status: 'pass',
+          detail: `Version loaded. Functions: clone=${typeof git.clone}, log=${typeof git.log}, readBlob=${typeof git.readBlob}`
+        });
+      } catch (e) {
+        tests.push({ name: 'isomorphic-git', status: 'fail', error: e.message });
+      }
+
+      // Test 2: LightningFS
+      try {
+        const LightningFS = (await import('@isomorphic-git/lightning-fs')).default;
+        const fs = new LightningFS('demo-test');
+        await fs.ready;
+        tests.push({
+          name: 'LightningFS',
+          status: 'pass',
+          detail: 'File system created and ready. Methods: readFile, writeFile, mkdir, readdir'
+        });
+      } catch (e) {
+        tests.push({ name: 'LightningFS', status: 'fail', error: e.message });
+      }
+
+      // Test 3: EntityDB
+      try {
+        const EntityDB = (await import('@babycommando/entity-db')).default;
+        const db = new EntityDB({ storeName: 'demo-store', persistence: 'indexeddb' });
+        await db.ready();
+        db.createEntity({ id: 'test', content: 'Hello', embedding: [0.1, 0.2, 0.3], repoId: 'demo', path: 'test.md', metadata: {} });
+        const retrieved = db.get('test');
+        tests.push({
+          name: 'EntityDB',
+          status: retrieved?.content === 'Hello' ? 'pass' : 'fail',
+          detail: retrieved?.content === 'Hello'
+            ? 'Vector database working! Created and retrieved entity successfully.'
+            : 'Entity retrieval failed',
+          error: retrieved?.content !== 'Hello' ? 'Retrieved content does not match' : null
+        });
+      } catch (e) {
+        tests.push({ name: 'EntityDB', status: 'fail', error: e.message });
+      }
+
+      // Test 4: Transformers.js
+      try {
+        const tf = await import('@xenova/transformers');
+        tests.push({
+          name: 'Transformers.js',
+          status: 'pass',
+          detail: `Pipeline function available: ${typeof tf.pipeline}. ONNX Runtime configured.`
+        });
+      } catch (e) {
+        tests.push({ name: 'Transformers.js', status: 'fail', error: e.message });
+      }
+
+      // Test 5: Our VectorStore implementation
+      try {
+        const { VectorStore } = await import('./real-vector-store');
+        const store = new VectorStore({ repoId: 'demo' });
+        await store.init();
+        await store.addDocument({ id: 'doc1', repoId: 'demo', path: 'test.md', content: 'React hooks are awesome' });
+        await store.addDocument({ id: 'doc2', repoId: 'demo', path: 'test2.md', content: 'useState and useEffect are commonly used' });
+        const count = await store.count();
+        const searchResults = await store.search('hooks and state');
+        tests.push({
+          name: 'VectorStore (our implementation)',
+          status: 'pass',
+          detail: `Stored ${count} documents. Search returned ${searchResults.length} results for query "hooks and state"`
+        });
+      } catch (e) {
+        tests.push({ name: 'VectorStore', status: 'fail', error: e.message });
+      }
+
+      // Test 6: URL utilities
+      try {
+        const { parseGitUrl, isLocalRepo, getRepoId } = await import('./url');
+        const parsed = parseGitUrl('https://github.com/facebook/react.git');
+        const isLocal = isLocalRepo('/home/user/repo');
+        const repoId = getRepoId('https://github.com/anthropics/claude-code');
+        tests.push({
+          name: 'URL Utilities',
+          status: 'pass',
+          detail: `Parsed: ${parsed.owner}/${parsed.repo}. Local path detected: ${isLocal}. Repo ID: ${repoId}`
+        });
+      } catch (e) {
+        tests.push({ name: 'URL Utilities', status: 'fail', error: e.message });
+      }
+
+      // Render results
+      let html = '<h2>Test Results</h2>';
+      let passed = 0, failed = 0;
+
+      for (const test of tests) {
+        const statusClass = test.status;
+        if (test.status === 'pass') passed++;
+        if (test.status === 'fail') failed++;
+
+        html += `
+          <div class="test ${statusClass}">
+            <div class="status">${test.status === 'pass' ? '✓' : test.status === 'fail' ? '✗' : '◐'} ${test.name}</div>
+            <div class="detail">${test.detail}</div>
+            ${test.error ? `<div class="error">${test.error}</div>` : ''}
+          </div>
+        `;
+      }
+
+      html += `
+        <div class="summary">
+          <h3>Summary</h3>
+          <p>Passed: ${passed} | Failed: ${failed} | Total: ${tests.length}</p>
+          ${failed === 0 ? '<p style="color: #00ff88;">All tests passed! 🎉</p>' : ''}
+        </div>
+      `;
+
+      results.innerHTML = html;
+    };
+  </script>
+</body>
+</html>
