@@ -1,151 +1,81 @@
 import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
-import { IncomingMessage, ServerResponse } from "http";
+import bodyParser from 'body-parser';
 
-// MCP Handler for development mode
-const mcpDevHandler = async (req: IncomingMessage, res: ServerResponse) => {
-  const url = new URL(req.url || "", `http://${req.headers.host}`);
-
-  if (req.method === "POST" && url.pathname === "/mcp") {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Content-Type", "application/json");
-
-    let body = "";
-    req.on("data", (chunk) => { body += chunk.toString(); });
-    req.on("end", async () => {
+// Dev-only MCP HTTP server plugin
+const mcpDevPlugin = (): Plugin => ({
+  name: 'mcp-dev-server',
+  configureServer(server) {
+    // Use body-parser middleware
+    server.middlewares.use(bodyParser.json());
+    // Add MCP endpoint
+    server.middlewares.use('/mcp', async (req: any, res: any) => {
       try {
-        const message = JSON.parse(body);
-        const response = await handleDevMCP(message);
+        const response = await handleMCPMessage(req.body);
+        res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(response));
       } catch (error) {
         res.statusCode = 400;
-        res.end(JSON.stringify({
-          jsonrpc: "2.0",
-          id: null,
-          error: { code: -32600, message: "Invalid request" }
-        }));
+        res.end(JSON.stringify({ jsonrpc: '2.0', error: { message: String(error) } }));
       }
     });
-    return true;
   }
-  return false;
-};
+});
 
-// Dev MCP message handler
-async function handleDevMCP(message: any): Promise<any> {
+// Simple in-memory storage for dev
+const repos = new Map<string, object>();
+
+async function handleMCPMessage(message: any) {
   const responseId = message.id;
 
-  if (message.method === "initialize") {
+  if (message.method === 'initialize') {
     return {
-      jsonrpc: "2.0",
-      id: responseId,
-      result: {
-        protocolVersion: "2024-11-05",
-        capabilities: { tools: {} },
-        serverInfo: { name: "anywhere-git-mcp", version: "1.0.0" },
-      },
+      jsonrpc: '2.0', id: responseId,
+      result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'anywhere-git-mcp', version: '1.0.0' } }
     };
   }
 
-  if (message.method === "tools/list") {
-    return {
-      jsonrpc: "2.0",
-      id: responseId,
-      result: { tools: getDevTools() },
-    };
+  if (message.method === 'tools/list') {
+    return { jsonrpc: '2.0', id: responseId, result: { tools: getTools() } };
   }
 
-  if (message.method === "tools/call") {
+  if (message.method === 'tools/call') {
     const { name, arguments: args } = message.params || {};
-    return handleDevToolCall(name, args, responseId);
+    return handleToolCall(name, args, responseId);
   }
 
   return null;
 }
 
-function getDevTools() {
+function getTools() {
   return [
-    { name: "list_repositories", description: "List all configured repositories", inputSchema: { type: "object", properties: {} } },
-    { name: "search_code", description: "Search for code or text", inputSchema: { type: "object", properties: { query: { type: "string" }, repoId: { type: "string" } }, required: ["query"] } },
-    { name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: { repoId: { type: "string" }, path: { type: "string" } }, required: ["repoId", "path"] } },
-    { name: "list_files", description: "List files", inputSchema: { type: "object", properties: { repoId: { type: "string" }, path: { type: "string" } }, required: ["repoId"] } },
-    { name: "clone_repository", description: "Clone a GitHub repo", inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } },
+    { name: 'list_repositories', description: 'List repositories', inputSchema: { type: 'object', properties: {} } },
+    { name: 'add_repository', description: 'Add repository', inputSchema: { type: 'object', properties: { type: { type: 'string' }, url: { type: 'string' } } } },
+    { name: 'remove_repository', description: 'Remove repository', inputSchema: { type: 'object', properties: { repoId: { type: 'string' } } } },
   ];
 }
 
-async function handleDevToolCall(name: string, args: any, id?: string | number): Promise<any> {
+function handleToolCall(name: string, args: any, id: any) {
   switch (name) {
-    case "list_repositories": {
-      // Try to read repos from localStorage
-      if (typeof localStorage !== "undefined") {
-        const saved = localStorage.getItem("anywhere-git-repos");
-        if (saved) {
-          const repos = JSON.parse(saved);
-          return { jsonrpc: "2.0", id, result: { repositories: repos } };
-        }
-      }
-      return { jsonrpc: "2.0", id, result: { repositories: [] } };
-    }
+    case 'list_repositories':
+      return { jsonrpc: '2.0', id, result: { repositories: Array.from(repos.values()) } };
+    case 'add_repository':
+      const url = args.url;
+      const parts = url?.split('/').filter(Boolean) || [];
+      const repo = { id: parts.slice(-2).join('-'), name: parts.slice(-2).join('/'), url, type: 'remote', addedAt: Date.now() };
+      repos.set(repo.id, repo);
+      return { jsonrpc: '2.0', id, result: { repository: repo } };
+    case 'remove_repository':
+      repos.delete(args.repoId);
+      return { jsonrpc: '2.0', id, result: { removed: args.repoId } };
     default:
-      return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${name}` } };
+      return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Unknown tool' } };
   }
 }
 
-// Vite plugin for MCP endpoint in development
-function mcpDevPlugin(): Plugin {
-  return {
-    name: "anywhere-git-mcp-dev",
-    configureServer(server) {
-      server.middlewares.use(async (req, res, next) => {
-        const url = new URL(req.url || "", `http://${req.headers.host}`);
-        if (req.method === "POST" && url.pathname === "/mcp") {
-          res.setHeader("Access-Control-Allow-Origin", "*");
-          res.setHeader("Content-Type", "application/json");
-
-          let body = "";
-          req.on("data", (chunk) => { body += chunk.toString(); });
-          req.on("end", async () => {
-            try {
-              const message = JSON.parse(body);
-              const response = await handleDevMCP(message);
-              if (response) {
-                res.end(JSON.stringify(response));
-              } else {
-                res.statusCode = 204;
-                res.end();
-              }
-            } catch (error) {
-              res.statusCode = 400;
-              res.end(JSON.stringify({
-                jsonrpc: "2.0",
-                id: null,
-                error: { code: -32600, message: "Invalid request" }
-              }));
-            }
-          });
-          return;
-        }
-        next();
-      });
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [
-    react(),
-    tsconfigPaths(),
-    mcpDevPlugin(),
-  ],
-  build: {
-    outDir: "build/client",
-    emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        main: "/Users/benjamincham/projects/anywhere-git-mcp/index.html"
-      }
-    }
-  },
+  plugins: [react(), tsconfigPaths(), mcpDevPlugin()],
+  build: { outDir: "build/client", emptyOutDir: true },
   appType: "spa",
 });
